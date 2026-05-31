@@ -1,0 +1,2 @@
+Replace this file with a real OG image (1200x630 JPG).
+Rename to og-default.jpg

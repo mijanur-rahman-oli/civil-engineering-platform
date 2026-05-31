@@ -1,0 +1,392 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["fullTextSearch"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+enum ProjectStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ProjectCategory {
+  BRIDGE
+  HIGHWAY
+  BUILDING
+  WATER
+  TUNNEL
+  RAILWAY
+  ENVIRONMENTAL
+  OTHER
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL_SENT
+  NEGOTIATING
+  WON
+  LOST
+}
+
+enum LeadPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum PostStatus {
+  DRAFT
+  PUBLISHED
+  SCHEDULED
+  ARCHIVED
+}
+
+enum ApplicationStatus {
+  RECEIVED
+  SCREENING
+  INTERVIEW
+  OFFER
+  HIRED
+  REJECTED
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  DOCUMENT
+  CAD
+}
+
+model User {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  name           String
+  passwordHash   String
+  role           Role      @default(VIEWER)
+  avatarUrl      String?
+  isActive       Boolean   @default(true)
+  emailVerified  DateTime?
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  sessions       Session[]
+  projects       Project[]      @relation("ProjectCreator")
+  posts          Post[]         @relation("PostAuthor")
+  leads          Lead[]         @relation("LeadAssignee")
+  auditLogs      AuditLog[]
+  passwordResets PasswordReset[]
+
+  @@index([email])
+  @@index([role])
+  @@map("users")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  token        String   @unique
+  refreshToken String   @unique
+  expiresAt    DateTime
+  userAgent    String?
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@map("sessions")
+}
+
+model PasswordReset {
+  id        String    @id @default(cuid())
+  userId    String
+  token     String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+  @@map("password_resets")
+}
+
+model Project {
+  id           String          @id @default(cuid())
+  title        String
+  slug         String          @unique
+  excerpt      String
+  description  String          @db.Text
+  category     ProjectCategory
+  status       ProjectStatus   @default(DRAFT)
+  featured     Boolean         @default(false)
+  coverImageId String?
+  clientName   String?
+  location     String?
+  startDate    DateTime?
+  endDate      DateTime?
+  budget       Decimal?        @db.Decimal(15, 2)
+  value        Decimal?        @db.Decimal(15, 2)
+  metaTitle    String?
+  metaDesc     String?
+  createdById  String
+  publishedAt  DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  createdBy  User             @relation("ProjectCreator", fields: [createdById], references: [id])
+  coverImage Media?           @relation("ProjectCover", fields: [coverImageId], references: [id])
+  gallery    ProjectMedia[]
+  tags       ProjectTag[]
+  features   ProjectFeature[]
+
+  @@index([slug])
+  @@index([status])
+  @@index([category])
+  @@index([featured])
+  @@map("projects")
+}
+
+model ProjectFeature {
+  id        String  @id @default(cuid())
+  projectId String
+  label     String
+  value     String
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("project_features")
+}
+
+model Tag {
+  id       String       @id @default(cuid())
+  name     String       @unique
+  slug     String       @unique
+  projects ProjectTag[]
+  posts    PostTag[]
+
+  @@map("tags")
+}
+
+model ProjectTag {
+  projectId String
+  tagId     String
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tag     Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, tagId])
+  @@map("project_tags")
+}
+
+model Media {
+  id           String    @id @default(cuid())
+  filename     String
+  originalName String
+  mimeType     String
+  size         Int
+  url          String
+  key          String    @unique
+  width        Int?
+  height       Int?
+  alt          String?
+  caption      String?
+  type         MediaType @default(IMAGE)
+  uploadedById String?
+  createdAt    DateTime  @default(now())
+
+  projectCovers Project[]      @relation("ProjectCover")
+  projectMedia  ProjectMedia[]
+  postCovers    Post[]         @relation("PostCover")
+
+  @@index([key])
+  @@map("media")
+}
+
+model ProjectMedia {
+  id        String  @id @default(cuid())
+  projectId String
+  mediaId   String
+  order     Int     @default(0)
+  caption   String?
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  media   Media   @relation(fields: [mediaId], references: [id])
+
+  @@index([projectId])
+  @@map("project_media")
+}
+
+model Post {
+  id           String     @id @default(cuid())
+  title        String
+  slug         String     @unique
+  excerpt      String
+  content      String     @db.Text
+  status       PostStatus @default(DRAFT)
+  featured     Boolean    @default(false)
+  coverImageId String?
+  readingTime  Int?
+  views        Int        @default(0)
+  metaTitle    String?
+  metaDesc     String?
+  authorId     String
+  publishedAt  DateTime?
+  scheduledAt  DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  author     User      @relation("PostAuthor", fields: [authorId], references: [id])
+  coverImage Media?    @relation("PostCover", fields: [coverImageId], references: [id])
+  tags       PostTag[]
+
+  @@index([slug])
+  @@index([status])
+  @@index([publishedAt])
+  @@map("posts")
+}
+
+model PostTag {
+  postId String
+  tagId  String
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([postId, tagId])
+  @@map("post_tags")
+}
+
+model Lead {
+  id           String       @id @default(cuid())
+  name         String
+  email        String
+  phone        String?
+  company      String?
+  message      String       @db.Text
+  projectType  String?
+  budget       String?
+  status       LeadStatus   @default(NEW)
+  priority     LeadPriority @default(MEDIUM)
+  source       String?
+  assignedToId String?
+  notes        String?      @db.Text
+  followUpAt   DateTime?
+  convertedAt  DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  assignedTo  User?          @relation("LeadAssignee", fields: [assignedToId], references: [id])
+  activities  LeadActivity[]
+
+  @@index([status])
+  @@index([priority])
+  @@index([assignedToId])
+  @@map("leads")
+}
+
+model LeadActivity {
+  id        String   @id @default(cuid())
+  leadId    String
+  type      String
+  note      String   @db.Text
+  createdAt DateTime @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+  @@map("lead_activities")
+}
+
+model JobPosting {
+  id           String    @id @default(cuid())
+  title        String
+  slug         String    @unique
+  department   String
+  location     String
+  type         String
+  remote       Boolean   @default(false)
+  description  String    @db.Text
+  requirements String    @db.Text
+  salaryMin    Int?
+  salaryMax    Int?
+  isActive     Boolean   @default(true)
+  closingDate  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  applications Application[]
+
+  @@index([isActive])
+  @@map("job_postings")
+}
+
+model Application {
+  id           String            @id @default(cuid())
+  jobId        String
+  firstName    String
+  lastName     String
+  email        String
+  phone        String?
+  linkedinUrl  String?
+  portfolioUrl String?
+  coverLetter  String?           @db.Text
+  resumeKey    String
+  status       ApplicationStatus @default(RECEIVED)
+  notes        String?           @db.Text
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  job JobPosting @relation(fields: [jobId], references: [id])
+
+  @@index([jobId])
+  @@index([status])
+  @@map("applications")
+}
+
+model SiteSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String   @db.Text
+  group     String   @default("general")
+  updatedAt DateTime @updatedAt
+
+  @@map("site_settings")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  resource   String
+  resourceId String?
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([resource])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
